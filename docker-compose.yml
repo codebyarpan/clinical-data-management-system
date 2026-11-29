@@ -1,0 +1,20 @@
+# PostgreSQL 16 with the pgvector extension. Host port 5433 avoids clashing with any local Postgres.
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: cdms-db
+    environment:
+      POSTGRES_USER: cdms
+      POSTGRES_PASSWORD: cdms
+      POSTGRES_DB: cdms
+    ports:
+      - "5433:5432"
+    volumes:
+      - cdms_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cdms -d cdms"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  cdms_pgdata:

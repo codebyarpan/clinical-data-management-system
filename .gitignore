@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/.pytest_artifacts/
+node_modules/
+frontend/dist/
+.env
+data/
+tools/
+artifacts/*
+!artifacts/.gitkeep
+.DS_Store
+*.tgz
