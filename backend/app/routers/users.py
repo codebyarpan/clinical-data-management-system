@@ -49,6 +49,8 @@ def create_user(body: UserCreate, db: Session = Depends(get_db), user: CurrentUs
 
 @router.patch("/{user_id}")
 def update_user(user_id: int, body: UserUpdate, db: Session = Depends(get_db), user: CurrentUser = Depends(ADMIN)):
+    if user_id == user.id and (body.is_active is False or (body.role and body.role != "admin")):
+        raise HTTPException(400, "You cannot deactivate or demote your own account")
     sets, params = [], {"i": user_id}
     if body.role:
         sets.append("role = :r"); params["r"] = body.role

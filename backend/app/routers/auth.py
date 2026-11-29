@@ -33,6 +33,7 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
                    {"u": body.username}).first()
     if u is None or not u.is_active or not verify_password(body.password, u.password_hash):
         audit(db, None, "auth.login_failed", username=body.username)
+        db.commit()  # get_db rolls back when the request raises, which would discard this audit row
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect username or password")
     audit(db, u.id, "auth.login")
     return TokenOut(access_token=create_token(u.id, u.username, u.role), username=u.username, role=u.role,

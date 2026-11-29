@@ -6,7 +6,10 @@ from dataclasses import dataclass
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import text
+from sqlalchemy.orm import Session
 
+from .db import get_db
 from .security import decode_token
 
 bearer = HTTPBearer(auto_error=False)
@@ -19,7 +22,8 @@ class CurrentUser:
     role: str
 
 
-def get_current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer)) -> CurrentUser:
+def get_current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer),
+                     db: Session = Depends(get_db)) -> CurrentUser:
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Not authenticated")
     try:
@@ -28,7 +32,13 @@ def get_current_user(creds: HTTPAuthorizationCredentials | None = Depends(bearer
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Token expired")
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid token")
-    return CurrentUser(id=int(payload["sub"]), username=payload["username"], role=payload["role"])
+    # Re-read the account on every request so deactivation and role changes apply immediately,
+    # not only when the token expires. The role in the token is ignored.
+    u = db.execute(text("SELECT id, username, role, is_active FROM users WHERE id = :i"),
+                   {"i": int(payload["sub"])}).first()
+    if u is None or not u.is_active:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account is disabled")
+    return CurrentUser(id=u.id, username=u.username, role=u.role)
 
 
 def require_roles(*roles: str):

@@ -77,3 +77,14 @@ def test_chunking_overlap():
 def test_short_note_is_one_chunk():
     assert chunk_words("Patient seen today.", 400, 50) == ["Patient seen today."]
     assert chunk_words("", 400, 50) == []
+
+
+@pytest.mark.parametrize("answer,ids", [
+    ("Amlodipine was started for hypertension [chunk 20].", {20}),
+    ("Seen on 2020-05-14 for chest pain [chunk 7]. Potassium was 20 mmol/L.", {7}),  # bare numbers ignored
+    ("Both visits mention it [chunks 3, 12].", {3, 12}),
+    ("The retrieved notes do not contain this information.", set()),
+])
+def test_cited_chunk_ids(answer, ids):
+    from app.services.agent import cited_chunk_ids
+    assert cited_chunk_ids(answer) == ids

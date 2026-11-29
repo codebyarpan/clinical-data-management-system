@@ -1,7 +1,10 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..audit import audit
@@ -16,7 +19,7 @@ router = APIRouter(prefix="/reports", tags=["reports"])
 class SummaryRequest(BaseModel):
     patient_id: str
     note_id: int | None = None
-    last_n: int = 3
+    last_n: int = Field(3, ge=1, le=20)
 
 
 class QualityRequest(BaseModel):
@@ -24,16 +27,28 @@ class QualityRequest(BaseModel):
     narrative: bool = True
 
 
+def _patient_or_404(db: Session, patient_id: str) -> str:
+    try:
+        pid = str(uuid.UUID(patient_id))
+    except ValueError:
+        raise HTTPException(404, "Patient not found")
+    if db.execute(text("SELECT 1 FROM patients WHERE id = CAST(:p AS uuid)"), {"p": pid}).first() is None:
+        raise HTTPException(404, "Patient not found")
+    return pid
+
+
 @router.post("/summary")
 def summary(req: SummaryRequest, db: Session = Depends(get_db), user: CurrentUser = Depends(DM_CL)):
-    out = reports.summarise_notes(db, get_llm(), req.patient_id, req.note_id, req.last_n)
-    audit(db, user.id, "report.summary", patient_id=req.patient_id, note_id=req.note_id,
+    pid = _patient_or_404(db, req.patient_id)
+    out = reports.summarise_notes(db, get_llm(), pid, req.note_id, req.last_n)
+    audit(db, user.id, "report.summary", patient_id=pid, note_id=req.note_id,
           sources=[s["label"] for s in out["sources"]])
     return out
 
 
 @router.post("/quality")
 def quality(req: QualityRequest, db: Session = Depends(get_db), user: CurrentUser = Depends(DM)):
-    out = reports.quality_report(db, get_llm() if req.narrative else None, req.patient_id)
-    audit(db, user.id, "report.quality", patient_id=req.patient_id)
+    pid = _patient_or_404(db, req.patient_id) if req.patient_id else None
+    out = reports.quality_report(db, get_llm() if req.narrative else None, pid)
+    audit(db, user.id, "report.quality", patient_id=pid)
     return out

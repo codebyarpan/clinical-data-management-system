@@ -72,11 +72,13 @@ CREATE TABLE IF NOT EXISTS note_chunks (
   position INT, content TEXT,
   embedding vector(768));
 CREATE INDEX IF NOT EXISTS ix_chunks_patient ON note_chunks(patient_id);
-CREATE INDEX IF NOT EXISTS ix_chunks_hnsw ON note_chunks USING hnsw (embedding vector_cosine_ops);
+-- No approximate (HNSW/IVFFlat) index on embedding: pgvector applies WHERE filters *after* an approximate
+-- index scan, so a patient-restricted search could return too few or no chunks. Every search is limited
+-- to one patient's chunks (ix_chunks_patient), so an exact scan over them is both correct and fast.
 
 CREATE TABLE IF NOT EXISTS imports (
   id SERIAL PRIMARY KEY,
-  filename TEXT, file_type VARCHAR(20),
+  filename TEXT, file_type TEXT,   -- comma-separated entity list, e.g. "patients,encounters,observations"
   rows_total INT, rows_accepted INT, rows_converted INT, rows_rejected INT,
   dq_issues INT DEFAULT 0, panels_scored INT DEFAULT 0,
   rejection_report JSONB,

@@ -21,7 +21,7 @@ TEST_DB = os.getenv("TEST_DATABASE_URL", "postgresql+psycopg://cdms:cdms@localho
 ART_DIR = ROOT / ".pytest_artifacts"
 os.environ["DATABASE_URL"] = TEST_DB
 os.environ["ARTIFACTS_DIR"] = str(ART_DIR)
-os.environ["JWT_SECRET"] = "test-secret"
+os.environ["JWT_SECRET"] = "test-secret-for-the-api-integration-suite-only"
 
 pytest.importorskip("fastapi")
 psycopg = pytest.importorskip("psycopg")

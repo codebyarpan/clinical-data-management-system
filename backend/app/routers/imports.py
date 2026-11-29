@@ -19,11 +19,13 @@ MAX_BYTES = 200 * 1024 * 1024
 
 
 @router.post("")
-async def upload(files: list[UploadFile] = File(...), db: Session = Depends(get_db), user: CurrentUser = Depends(DM)):
+def upload(files: list[UploadFile] = File(...), db: Session = Depends(get_db), user: CurrentUser = Depends(DM)):
+    # A plain `def` endpoint runs in FastAPI's thread pool. Parsing, COPY, DQ rules, scoring and note
+    # embedding are all blocking, and inside `async def` they would stall every other request.
     results = {}
     names = []
     for f in files:
-        data = await f.read()
+        data = f.file.read(MAX_BYTES + 1)
         if len(data) > MAX_BYTES:
             raise HTTPException(413, f"{f.filename} is larger than 200 MB")
         names.append(f.filename or "upload")

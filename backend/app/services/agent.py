@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 
 from pydantic import ValidationError
@@ -46,6 +47,13 @@ Rules:
 - Be concise (at most 6 sentences). Do not give treatment advice."""
 
 NOT_FOUND = "The retrieved notes do not contain this information."
+
+_CITATION = re.compile(r"\[chunks?\s+([\d,\s]+)\]", re.I)
+
+
+def cited_chunk_ids(answer: str) -> set[int]:
+    """Chunk ids cited as "[chunk 12]" or "[chunks 12, 15]". Bare numbers (dates, lab values) don't count."""
+    return {int(n) for grp in _CITATION.findall(answer) for n in re.findall(r"\d+", grp)}
 
 
 @dataclass
@@ -137,7 +145,7 @@ class ClinicalAgent:
             return AgentAnswer("No indexed notes were found for this patient.", [], "rag", "search_notes", retrieval)
         context = "\n\n".join(f"[chunk {c.chunk_id}] ({c.note_type}, {c.note_date})\n{c.content}" for c in chunks)
         answer = self.llm.chat(NOTES_SYSTEM, f"Passages:\n{context}\n\nQuestion: {question}").strip()
-        cited = {c.chunk_id for c in chunks if f"{c.chunk_id}" in answer}
+        cited = cited_chunk_ids(answer) & {c.chunk_id for c in chunks}
         sources = [c.as_source() for c in chunks if c.chunk_id in cited] or \
                   ([] if NOT_FOUND in answer else [c.as_source() for c in chunks])
         return AgentAnswer(answer, sources, "rag", "search_notes", retrieval)

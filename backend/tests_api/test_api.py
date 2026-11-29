@@ -250,3 +250,49 @@ def test_patient_list_and_detail(app_client, loaded):
     assert r["total"] >= 25 and len(r["items"]) == 5
     d = app_client.get(f"/api/v1/patients/{r['items'][0]['id']}", headers=H).json()
     assert d["patient"]["id"] == r["items"][0]["id"] and "labs" in d
+
+
+def test_failed_login_is_audited(app_client):
+    app_client.post("/api/v1/auth/login", json={"username": "ghost-user", "password": "nope"})
+    from app.db import SessionLocal
+    with SessionLocal() as db:
+        n = db.execute(text("""SELECT count(*) FROM audit_log WHERE action = 'auth.login_failed'
+                               AND detail->>'username' = 'ghost-user'""")).scalar_one()
+    assert n == 1
+
+
+def test_deactivation_and_role_change_apply_immediately(app_client):
+    A = token(app_client, "admin")
+    uid = app_client.post("/api/v1/users", headers=A, json={"username": "tempclin", "password": PASSWORD,
+                                                           "role": "clinician"}).json()["id"]
+    H = token(app_client, "tempclin")
+    assert app_client.get("/api/v1/patients?limit=1", headers=H).status_code == 200
+    app_client.patch(f"/api/v1/users/{uid}", headers=A, json={"role": "researcher"})
+    assert app_client.get("/api/v1/patients?limit=1", headers=H).status_code == 403   # same token, new role
+    app_client.patch(f"/api/v1/users/{uid}", headers=A, json={"is_active": False})
+    assert app_client.get("/api/v1/auth/me", headers=H).status_code == 401           # same token, disabled
+
+
+def test_admin_cannot_lock_themselves_out(app_client):
+    A = token(app_client, "admin")
+    me = app_client.get("/api/v1/auth/me", headers=A).json()
+    assert app_client.patch(f"/api/v1/users/{me['id']}", headers=A, json={"is_active": False}).status_code == 400
+    assert app_client.patch(f"/api/v1/users/{me['id']}", headers=A, json={"role": "clinician"}).status_code == 400
+    assert app_client.get("/api/v1/users", headers=A).status_code == 200
+
+
+def test_reports_reject_bad_patient_id(app_client, loaded):
+    H = token(app_client, "dm")
+    assert app_client.post("/api/v1/reports/summary", headers=H, json={"patient_id": "not-a-uuid"}).status_code == 404
+    assert app_client.post("/api/v1/reports/summary", headers=H,
+                           json={"patient_id": str(uuid.uuid4())}).status_code == 404
+    assert app_client.post("/api/v1/reports/quality", headers=H, json={"patient_id": "nope"}).status_code == 404
+    pid = FRAMES["patients"]["Id"][0]
+    assert app_client.post("/api/v1/reports/summary", headers=H,
+                           json={"patient_id": pid, "last_n": 500}).status_code == 422
+
+
+def test_note_search_finds_chunks_without_hnsw(app_client, loaded):
+    from app.db import SessionLocal
+    with SessionLocal() as db:
+        assert db.execute(text("SELECT count(*) FROM pg_indexes WHERE indexname = 'ix_chunks_hnsw'")).scalar_one() == 0
